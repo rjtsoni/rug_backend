@@ -46,15 +46,41 @@ function scheduleDailySitemapRefresh() {
   }, nextUtcMidnight.getTime() - now.getTime());
   timer.unref?.();
 }
-const origins = new Set([
-  ...(process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://localhost:5174').split(',').map(x => x.trim()),
+// const origins = new Set([
+//   ...(process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://localhost:5174').split(',').map(x => x.trim()),
+//   'https://tanuexport.netlify.app',
+//   'https://tanurugsadmin.netlify.app',
+//   "https://tanurugs.com",
+//   "https://api.tanurugs.com",
+//   "https://www.tanurugs.com",
+//   "https://admin.tanurugs.com"
+// ]);
+
+
+const defaultOrigins = [
+  'http://localhost:5173',
+  'http://localhost:5174',
   'https://tanuexport.netlify.app',
   'https://tanurugsadmin.netlify.app',
-  "https://tanurugs.com",
-  "https://api.tanurugs.com",
-  "https://www.tanurugs.com",
-  "https://admin.tanurugs.com"
+  'https://tanurugs.com',
+  'https://www.tanurugs.com',
+  'https://admin.tanurugs.com'
+];
+
+const configuredOrigins = (
+  process.env.FRONTEND_ORIGINS ||
+  process.env.FRONTEND_ORIGIN ||
+  ''
+)
+  .split(',')
+  .map(origin => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+const origins = new Set([
+  ...defaultOrigins,
+  ...configuredOrigins
 ]);
+
 app.use(helmet());
 app.use(cors({ origin: (origin, done) => !origin || origins.has(origin) ? done(null, true) : done(new Error('Origin not allowed')), credentials: true }));
 app.use(express.json({ limit: '12mb' }));
