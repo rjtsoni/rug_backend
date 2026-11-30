@@ -107,7 +107,7 @@ const objectBody = schema => (req, res, next) => {
   req.body = parsed.data; return next();
 };
 const categoryInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), description: z.string().optional(), image: z.string().optional(), note: z.string().optional(), parentCategory: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), active: z.boolean().optional(), sortOrder: z.number().optional() }).strict();
-const productInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), type: z.string().optional(), description: z.string().optional(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).optional(), compareAtPrice: z.number().nonnegative().nullable().optional(), image: z.string().optional(), images: z.array(z.string()).optional(), sizes: z.array(z.object({ label: z.string().trim().min(1), width: z.number().nonnegative(), height: z.number().nonnegative(), squareFeet: z.number().nonnegative(), pricePerSqFt: z.number().nonnegative(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).default(0), images: z.array(z.string()).min(1).max(4) }).strict()).optional(), details: z.object({ sku: z.string().optional(), material: z.string().optional(), texture: z.string().optional(), pileThickness: z.string().optional(), origin: z.string().optional(), highlights: z.string().optional(), care: z.string().optional(), delivery: z.string().optional(), returns: z.string().optional(), freeDelivery: z.boolean().optional(), deliveryCharge: z.number().nonnegative().optional(), craftImage: z.string().optional(), craftEyebrow: z.string().optional(), craftTitle: z.string().optional(), craftDescription: z.string().optional(), craftSecondParagraph: z.string().optional(), craftPoint1Title: z.string().optional(), craftPoint1Caption: z.string().optional(), craftPoint2Title: z.string().optional(), craftPoint2Caption: z.string().optional(), craftPoint3Title: z.string().optional(), craftPoint3Caption: z.string().optional(), craftStep1Title: z.string().optional(), craftStep1Body: z.string().optional(), craftStep2Title: z.string().optional(), craftStep2Body: z.string().optional(), craftStep3Title: z.string().optional(), craftStep3Body: z.string().optional(), craftExpectTitle: z.string().optional(), craftExpect1: z.string().optional(), craftExpect2: z.string().optional(), craftExpect3: z.string().optional() }).strict().optional(), palette: z.array(z.string()).optional(), design: z.string().optional(), category: z.string().min(1), tag: z.string().optional(), featured: z.boolean().optional(), youMayAlsoLike: z.boolean().optional(), active: z.boolean().optional(), stock: z.number().int().nonnegative().optional(), sortOrder: z.number().optional() }).strict();
+const productInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase()).optional().default('USD'), type: z.string().optional(), description: z.string().optional(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).optional(), compareAtPrice: z.number().nonnegative().nullable().optional(), image: z.string().optional(), images: z.array(z.string()).optional(), sizes: z.array(z.object({ label: z.string().trim().min(1), width: z.number().nonnegative(), height: z.number().nonnegative(), squareFeet: z.number().nonnegative(), pricePerSqFt: z.number().nonnegative(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).default(0), images: z.array(z.string()).min(1).max(4) }).strict()).optional(), details: z.object({ sku: z.string().optional(), material: z.string().optional(), texture: z.string().optional(), pileThickness: z.string().optional(), origin: z.string().optional(), highlights: z.string().optional(), care: z.string().optional(), delivery: z.string().optional(), returns: z.string().optional(), freeDelivery: z.boolean().optional(), deliveryCharge: z.number().nonnegative().optional(), craftImage: z.string().optional(), craftEyebrow: z.string().optional(), craftTitle: z.string().optional(), craftDescription: z.string().optional(), craftSecondParagraph: z.string().optional(), craftPoint1Title: z.string().optional(), craftPoint1Caption: z.string().optional(), craftPoint2Title: z.string().optional(), craftPoint2Caption: z.string().optional(), craftPoint3Title: z.string().optional(), craftPoint3Caption: z.string().optional(), craftStep1Title: z.string().optional(), craftStep1Body: z.string().optional(), craftStep2Title: z.string().optional(), craftStep2Body: z.string().optional(), craftStep3Title: z.string().optional(), craftStep3Body: z.string().optional(), craftExpectTitle: z.string().optional(), craftExpect1: z.string().optional(), craftExpect2: z.string().optional(), craftExpect3: z.string().optional() }).strict().optional(), palette: z.array(z.string()).optional(), design: z.string().optional(), category: z.string().min(1), tag: z.string().optional(), featured: z.boolean().optional(), youMayAlsoLike: z.boolean().optional(), active: z.boolean().optional(), stock: z.number().int().nonnegative().optional(), sortOrder: z.number().optional() }).strict();
 const pageInput = z.object({ key: z.string().trim().min(1), title: z.string().optional(), subtitle: z.string().optional(), body: z.string().optional(), image: z.string().optional(), active: z.boolean().optional() }).strict();
 const offerInput = z.object({ message: z.string().trim().min(1).max(160), active: z.boolean().default(true), sortOrder: z.number().int().min(0).default(0) }).strict();
 
@@ -197,11 +197,21 @@ const customOrderSizeInput = z.object({
   unit: z.literal('ft').default('ft')
 }).strict();
 const customerOrderInput = z.object({
+  currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase()).optional().default('USD'),
   shipping: z.object({ name: z.string().trim().min(2).max(100), email: z.string().trim().email().max(254), mobile: z.string().trim().min(7).max(25), address: z.string().trim().min(5).max(500), city: z.string().trim().min(2).max(100), state: z.string().trim().max(100).optional().default(''), postalCode: z.string().trim().min(3).max(20) }).strict(),
   items: z.array(z.object({ productId: z.string().regex(/^[a-f\d]{24}$/i), size: z.string().trim().max(80).optional().default(''), quantity: z.number().int().min(1).max(20), fringes: z.enum(['with fringes', 'without fringes']).optional().default('without fringes'), customSize: customOrderSizeInput.optional() }).strict()).min(1).max(50)
 }).strict();
-const createOrder = async (req, res, customer = null) => {
-  const products = await Product.find({ _id: { $in: req.body.items.map(item => item.productId) }, active: true }).lean();
+const createOrder = async (req, res, customer = null, verifiedProducts = null, verifiedLookupMs = 0) => {
+  const requestStartedAt = Date.now();
+  let productLookupMs = verifiedLookupMs;
+  let products = verifiedProducts;
+  if (!products) {
+    const lookupStartedAt = Date.now();
+    products = await Product.find({ _id: { $in: req.body.items.map(item => item.productId) }, active: true })
+      .select('_id name currency price discountPercentage image sizes.label sizes.price sizes.discountPercentage details.sku')
+      .lean();
+    productLookupMs = Date.now() - lookupStartedAt;
+  }
   const productMap = new Map(products.map(item => [String(item._id), item]));
   const orderItems = [];
   for (const line of req.body.items) {
@@ -214,18 +224,27 @@ const createOrder = async (req, res, customer = null) => {
       : Number(variant?.price ?? product.price) || 0;
     const discount = line.customSize ? 0 : Math.min(100, Math.max(0, Number(variant?.discountPercentage ?? product.discountPercentage) || 0));
     const unitPrice = Math.round(regularPrice * (1 - discount / 100) * 100) / 100;
-    orderItems.push({ product: product._id, name: product.name, sku: product.details?.sku || '', image: variant?.images?.[0] || product.image || product.images?.[0] || '', size: line.customSize ? `Custom ${line.customSize.height} × ${line.customSize.width} ft` : line.size, fringes: line.fringes, ...(line.customSize ? { customSize: line.customSize } : {}), unitPrice, quantity: line.quantity, lineTotal: unitPrice * line.quantity });
+    orderItems.push({ product: product._id, name: product.name, sku: product.details?.sku || '', image: product.image || '', size: line.customSize ? `Custom ${line.customSize.height} × ${line.customSize.width} ft` : line.size, fringes: line.fringes, ...(line.customSize ? { customSize: line.customSize } : {}), unitPrice, quantity: line.quantity, lineTotal: unitPrice * line.quantity });
   }
   const shipping = { ...req.body.shipping, email: req.body.shipping.email.toLowerCase() };
-  if (customer) await Customer.findByIdAndUpdate(customer._id, { $set: shipping });
+  const customerUpdate = customer ? Customer.findByIdAndUpdate(customer._id, { $set: shipping }) : Promise.resolve(null);
   const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
-  const order = await Order.create({ orderNumber: `AARA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`, customer: customer?._id || null, customerDetails: shipping, items: orderItems, subtotal, shippingCharge: 0, total: subtotal, status: 'pending', paymentStatus: 'unpaid' });
+  const currency = products.find(product => product.currency)?.currency || req.body.currency || 'USD';
+  const saveStartedAt = Date.now();
+  const [order] = await Promise.all([Order.create({ orderNumber: `AARA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`, customer: customer?._id || null, customerDetails: shipping, items: orderItems, currency, subtotal, shippingCharge: 0, total: subtotal, status: 'pending', paymentStatus: 'unpaid' }), customerUpdate]);
+  console.info('Order API timing', JSON.stringify({ productLookupMs, saveMs: Date.now() - saveStartedAt, totalMs: Date.now() - requestStartedAt, authenticatedCustomer: Boolean(customer) }));
   return res.status(201).json({ order });
 };
 app.post('/api/customer/orders', customerAuth, objectBody(customerOrderInput), asyncRoute(async (req, res) => {
-  const customer = await Customer.findById(req.customer.customerId).select('name email mobile address city state postalCode');
+  const lookupStartedAt = Date.now();
+  const [customer, products] = await Promise.all([
+    Customer.findById(req.customer.customerId).select('name email mobile address city state postalCode'),
+    Product.find({ _id: { $in: req.body.items.map(item => item.productId) }, active: true })
+      .select('_id name currency price discountPercentage image sizes.label sizes.price sizes.discountPercentage details.sku')
+      .lean()
+  ]);
   if (!customer) return fail(res, 'Customer account not found.', 401);
-  return createOrder(req, res, customer);
+  return createOrder(req, res, customer, products, Date.now() - lookupStartedAt);
 }));
 app.post('/api/storefront/orders', rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }), objectBody(customerOrderInput), asyncRoute(async (req, res) => createOrder(req, res)));
 app.get('/api/customer/favorites', customerAuth, asyncRoute(async (req, res) => {
@@ -298,6 +317,15 @@ app.post('/api/storefront/products/:productId/reviews', productReviewRateLimit, 
   return res.status(201).json({ review: { _id: review._id, name: review.name, rating: review.rating, body: review.body, media: review.media, createdAt: review.createdAt }, ...stats });
 }));
 
+app.get('/api/storefront/product/:productIdOrSlug', asyncRoute(async (req, res) => {
+  const value = String(req.params.productIdOrSlug || '').trim();
+  const identifierFilter = mongoose.isValidObjectId(value)
+    ? { $or: [{ _id: value }, { slug: value }] }
+    : { slug: value };
+  const product = await Product.findOne({ ...identifierFilter, active: true }).lean();
+  if (!product) return fail(res, 'Product not found.', 404);
+  return res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60').json({ product: { ...product, currency: product.currency || 'USD' } });
+}));
 app.get('/api/storefront/products', asyncRoute(async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 9));
@@ -322,11 +350,10 @@ app.get('/api/storefront/products', asyncRoute(async (req, res) => {
   }
   const [total, productRows] = await Promise.all([
     Product.countDocuments(filter),
-    Product.find(filter).sort({ sortOrder: 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean()
+    Product.find(filter).select('name slug type currency price discountPercentage compareAtPrice image category tag featured youMayAlsoLike rating reviewCount palette design active stock sortOrder createdAt sizes.label sizes.price sizes.discountPercentage').sort({ sortOrder: 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean()
   ]);
-  const products = await addProductReviewStats(productRows);
-  res.set('Cache-Control', 'no-store');
-  return res.json({ products, page, limit, total, pages: Math.max(1, Math.ceil(total / limit)), keyword, category: categoryName || 'All rugs' });
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+  return res.json({ products: productRows.map(product => ({ ...product, currency: product.currency || 'USD' })), page, limit, total, pages: Math.max(1, Math.ceil(total / limit)), keyword, category: categoryName || 'All rugs' });
 })); const newsletterInput = z.object({ email: z.string().trim().email().max(254) }).strict();
 const contactMessageInput = z.object({ name: z.string().trim().min(2).max(100), email: z.string().trim().email().max(254), phone: z.string().trim().max(30).optional().default(''), subject: z.string().trim().max(160).optional().default('Contact enquiry'), message: z.string().trim().min(5).max(5000) }).strict();
 app.post('/api/storefront/contact', objectBody(contactMessageInput), asyncRoute(async (req, res) => {
@@ -340,11 +367,11 @@ app.post('/api/storefront/newsletter', objectBody(newsletterInput), asyncRoute(a
 })); app.get('/api/storefront', asyncRoute(async (_req, res) => {
   const [settings, categories, products, pages, offers] = await Promise.all([
     Settings.findOne({ key: 'storefront' }).lean(), Category.find({ active: true }).sort({ sortOrder: 1, name: 1 }).lean(),
-    Product.find({ active: true }).sort({ sortOrder: 1, createdAt: -1 }).lean(), Page.find({ active: true }).lean(), Offer.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).select('message sortOrder').lean()
+    Product.find({ active: true }).select('name slug type currency price discountPercentage compareAtPrice image category tag featured youMayAlsoLike rating reviewCount palette design active stock sortOrder createdAt sizes.label sizes.price sizes.discountPercentage').sort({ sortOrder: 1, createdAt: -1 }).lean(),
+    Page.find({ active: true }).lean(), Offer.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).select('message sortOrder').lean()
   ]);
-  const productsWithReviews = await addProductReviewStats(products);
-  res.set('Cache-Control', 'no-store');
-  res.json({ settings: settings || {}, categories, products: productsWithReviews, pages, offers });
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+  res.json({ settings: settings || {}, categories, products: products.map(product => ({ ...product, currency: product.currency || 'USD' })), pages, offers });
 }));
 app.use('/api/admin', auth);
 app.get('/api/admin/orders', asyncRoute(async (_req, res) => res.json(await Order.find().sort({ createdAt: -1 }).lean())));
@@ -423,10 +450,10 @@ app.use((err, _req, res, _next) => {
 });
 
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/aara_rugs')
-  .then(async () => {
-    try { await refreshSitemapCache(); } catch (error) { console.error('Initial sitemap generation failed:', error.message); }
-    scheduleDailySitemapRefresh();
+  .then(() => {
     app.listen(port, () => console.log(`Aara API ready on http://localhost:${port}`));
+    scheduleDailySitemapRefresh();
+    refreshSitemapCache().catch(error => console.error('Initial sitemap generation failed:', error.message));
   })
   .catch(error => { console.error('MongoDB connection failed:', error.message); process.exit(1); });
 

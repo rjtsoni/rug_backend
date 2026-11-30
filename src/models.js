@@ -42,6 +42,7 @@ const categorySchema = new Schema({
 const productSchema = new Schema({
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  currency: { type: String, required: true, uppercase: true, trim: true, default: 'USD', match: /^[A-Z]{3}$/ },
   type: { type: String, default: '' },
   description: { type: String, default: '' },
   price: { type: Number, required: true, min: 0 },
@@ -63,6 +64,9 @@ const productSchema = new Schema({
   stock: { type: Number, default: 0, min: 0 },
   sortOrder: { type: Number, default: 0 }
 }, { timestamps: true });
+productSchema.index({ active: 1, sortOrder: 1, createdAt: -1 });
+productSchema.index({ active: 1, category: 1, sortOrder: 1, createdAt: -1 });
+productSchema.index({ active: 1, tag: 1, sortOrder: 1, createdAt: -1 });
 
 const offerSchema = new Schema({
   message: { type: String, required: true, trim: true, maxlength: 160 },
@@ -72,6 +76,7 @@ const offerSchema = new Schema({
 const orderSchema = new Schema({
   orderNumber: { type: String, required: true, unique: true, index: true },
   customer: { type: Schema.Types.ObjectId, ref: 'Customer', default: null, index: true },
+  currency: { type: String, required: true, uppercase: true, trim: true, default: 'USD', match: /^[A-Z]{3}$/ },
   customerDetails: { name: { type: String, required: true }, email: { type: String, required: true }, mobile: { type: String, required: true }, address: { type: String, required: true }, city: { type: String, required: true }, state: { type: String, default: '' }, postalCode: { type: String, required: true } },
   items: [{ product: { type: Schema.Types.ObjectId, ref: 'Product' }, name: { type: String, required: true }, sku: { type: String, default: '' }, image: { type: String, default: '' }, size: { type: String, default: '' }, fringes: { type: String, enum: ['with fringes', 'without fringes'], default: 'without fringes' }, customSize: { height: { type: Number, min: 0 }, width: { type: Number, min: 0 }, unit: { type: String, enum: ['ft'] }, fringes: { type: String, enum: ['with fringes', 'without fringes'] } }, unitPrice: { type: Number, required: true, min: 0 }, quantity: { type: Number, required: true, min: 1 }, lineTotal: { type: Number, required: true, min: 0 } }],
   subtotal: { type: Number, required: true, min: 0 },
@@ -127,5 +132,6 @@ const productReviewSchema = new Schema({
   approved: { type: Boolean, default: true }
 }, { timestamps: true });
 productReviewSchema.index({ product: 1, email: 1 }, { unique: true });
+productReviewSchema.index({ product: 1, approved: 1, createdAt: -1 });
 export const ProductReview = model('ProductReview', productReviewSchema);
 
