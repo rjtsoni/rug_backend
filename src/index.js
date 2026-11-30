@@ -64,7 +64,8 @@ const defaultOrigins = [
   'https://tanurugsadmin.netlify.app',
   'https://tanurugs.com',
   'https://www.tanurugs.com',
-  'https://admin.tanurugs.com'
+  'https://admin.tanurugs.com',
+  'https://moral-indigo-pelican-33.hostingersite.com'
 ];
 
 const configuredOrigins = (
