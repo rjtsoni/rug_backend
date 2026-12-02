@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -84,6 +85,69 @@ const origins = new Set([
 
 app.use(helmet());
 app.use(cors({ origin: (origin, done) => !origin || origins.has(origin) ? done(null, true) : done(new Error('Origin not allowed')), credentials: true }));
+const currencyMinorUnits = currency => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+const toMinorUnits = (amount, currency) => {
+  const factor = 10 ** currencyMinorUnits(currency);
+  const minorAmount = Math.round(Number(amount) * factor);
+  if (!Number.isSafeInteger(minorAmount) || minorAmount <= 0) throw new Error('Order amount is invalid for this currency.');
+  return minorAmount;
+};
+const safeHexEqual = (left, right) => {
+  if (!/^[a-f\d]{64}$/i.test(left || '') || !/^[a-f\d]{64}$/i.test(right || '')) return false;
+  return crypto.timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
+};
+const razorpayRequest = async (path, { method = 'GET', body } = {}) => {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret) throw new Error('Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the API server.');
+  const response = await fetch(`https://api.razorpay.com/v1${path}`, {
+    method,
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(12000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const description = data.error?.description || '';
+    if (response.status === 401 || /authentication failed|authentication error/i.test(description)) {
+      throw new Error('Razorpay rejected the API credentials. Set the matching RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET for the same Test or Live mode on the backend, then restart/redeploy the API.');
+    }
+    throw new Error(description || 'Razorpay could not process this payment request.');
+  }
+  return data;
+};
+app.post('/api/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '1mb' }), async (req, res) => {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+  if (!secret) return res.status(503).json({ error: 'Razorpay webhook secret is not configured.' });
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  const signature = req.get('x-razorpay-signature') || '';
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  if (!safeHexEqual(expected, signature)) return res.status(400).json({ error: 'Invalid webhook signature.' });
+  try {
+    const event = JSON.parse(rawBody.toString('utf8'));
+    const payment = event.payload?.payment?.entity;
+    if (!payment?.order_id) return res.sendStatus(200);
+    const order = await Order.findOne({ razorpayOrderId: payment.order_id });
+    if (!order) return res.sendStatus(200);
+    const amountMatches = Number(payment.amount) === toMinorUnits(order.total, order.currency);
+    const currencyMatches = String(payment.currency).toUpperCase() === order.currency;
+    if (!amountMatches || !currencyMatches) return res.status(400).json({ error: 'Payment amount or currency does not match the order.' });
+    if (event.event === 'payment.captured' || event.event === 'order.paid') {
+      await Order.updateOne({ _id: order._id, paymentStatus: { $ne: 'paid' } }, { $set: { paymentStatus: 'paid', razorpayPaymentId: payment.id, razorpayPaymentMethod: payment.method || '', razorpayPaymentStatus: payment.status || 'captured', paidAt: new Date(), ...(order.status === 'pending' ? { status: 'confirmed' } : {}) } });
+    } else if (event.event === 'payment.authorized' && order.paymentStatus !== 'paid') {
+      await Order.updateOne({ _id: order._id, paymentStatus: { $nin: ['paid', 'authorized'] } }, { $set: { paymentStatus: 'authorized', razorpayPaymentId: payment.id, razorpayPaymentMethod: payment.method || '', razorpayPaymentStatus: payment.status || 'authorized' } });
+    } else if (event.event === 'payment.failed' && !['paid', 'authorized'].includes(order.paymentStatus)) {
+      await Order.updateOne({ _id: order._id, paymentStatus: { $nin: ['paid', 'authorized'] } }, { $set: { paymentStatus: 'failed', razorpayPaymentId: payment.id, razorpayPaymentMethod: payment.method || '', razorpayPaymentStatus: payment.status || 'failed' } });
+    }
+    return res.sendStatus(200);
+  } catch (error) {
+    console.error('Razorpay webhook processing failed:', error.message);
+    return res.sendStatus(500);
+  }
+});
 app.use(express.json({ limit: '12mb' }));
 app.use(['/api/auth/login', '/api/auth/register', '/api/customer/login', '/api/customer/register'], rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false }));
 app.use('/api/storefront/newsletter', rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }));
@@ -229,6 +293,7 @@ const customerOrderInput = z.object({
   items: z.array(z.object({ productId: z.string().regex(/^[a-f\d]{24}$/i), size: z.string().trim().max(80).optional().default(''), quantity: z.number().int().min(1).max(20), fringes: z.enum(['with fringes', 'without fringes']).optional().default('without fringes'), customSize: customOrderSizeInput.optional() }).strict()).min(1).max(50)
 }).strict();
 const createOrder = async (req, res, customer = null, verifiedProducts = null, verifiedLookupMs = 0) => {
+  if (!process.env.RAZORPAY_KEY_ID?.trim() || !process.env.RAZORPAY_KEY_SECRET?.trim()) return fail(res, 'Online payment is not configured yet. Please contact the store.', 503);
   const requestStartedAt = Date.now();
   let productLookupMs = verifiedLookupMs;
   let products = verifiedProducts;
@@ -258,11 +323,32 @@ const createOrder = async (req, res, customer = null, verifiedProducts = null, v
   const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
   const currency = products.find(product => product.currency)?.currency || req.body.currency || 'USD';
   const saveStartedAt = Date.now();
-  const [order] = await Promise.all([Order.create({ orderNumber: `AARA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`, customer: customer?._id || null, customerDetails: shipping, items: orderItems, currency, subtotal, shippingCharge: 0, total: subtotal, status: 'pending', paymentStatus: 'unpaid' }), customerUpdate]);
+  const order = await Order.create({ orderNumber: `AARA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`, customer: customer?._id || null, customerDetails: shipping, items: orderItems, currency, subtotal, shippingCharge: 0, total: subtotal, status: 'pending', paymentStatus: 'unpaid', paymentProvider: 'razorpay' });
+  await customerUpdate;
+  let gatewayOrder;
+  try {
+    gatewayOrder = await razorpayRequest('/orders', { method: 'POST', body: {
+      amount: toMinorUnits(order.total, order.currency),
+      currency: order.currency,
+      receipt: order.orderNumber,
+      notes: { storeOrderId: String(order._id), orderNumber: order.orderNumber }
+    } });
+  } catch (error) {
+    console.error('Razorpay order creation failed:', error.message);
+    return fail(res, error.message || 'Could not start Razorpay checkout.', 502);
+  }
+  order.razorpayOrderId = gatewayOrder.id;
+  order.razorpayPaymentStatus = gatewayOrder.status || 'created';
+  order.paymentStatus = 'created';
+  await order.save();
   console.info('Order API timing', JSON.stringify({ productLookupMs, saveMs: Date.now() - saveStartedAt, totalMs: Date.now() - requestStartedAt, authenticatedCustomer: Boolean(customer) }));
-  return res.status(201).json({ order });
+  return res.status(201).json({
+    order,
+    checkout: { keyId: process.env.RAZORPAY_KEY_ID.trim(), razorpayOrderId: gatewayOrder.id, amount: gatewayOrder.amount, currency: gatewayOrder.currency }
+  });
 };
-app.post('/api/customer/orders', customerAuth, objectBody(customerOrderInput), asyncRoute(async (req, res) => {
+const checkoutOrderRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false });
+app.post('/api/customer/orders', checkoutOrderRateLimit, customerAuth, objectBody(customerOrderInput), asyncRoute(async (req, res) => {
   const lookupStartedAt = Date.now();
   const [customer, products] = await Promise.all([
     Customer.findById(req.customer.customerId).select('name email mobile address city state postalCode'),
@@ -273,7 +359,52 @@ app.post('/api/customer/orders', customerAuth, objectBody(customerOrderInput), a
   if (!customer) return fail(res, 'Customer account not found.', 401);
   return createOrder(req, res, customer, products, Date.now() - lookupStartedAt);
 }));
-app.post('/api/storefront/orders', rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }), objectBody(customerOrderInput), asyncRoute(async (req, res) => createOrder(req, res)));
+app.post('/api/storefront/orders', checkoutOrderRateLimit, objectBody(customerOrderInput), asyncRoute(async (req, res) => createOrder(req, res)));
+const razorpayVerificationInput = z.object({
+  orderId: z.string().regex(/^[a-f\d]{24}$/i),
+  razorpay_order_id: z.string().trim().min(5).max(100),
+  razorpay_payment_id: z.string().trim().min(5).max(100),
+  razorpay_signature: z.string().regex(/^[a-f\d]{64}$/i)
+}).strict();
+app.post('/api/payments/razorpay/verify', checkoutOrderRateLimit, objectBody(razorpayVerificationInput), asyncRoute(async (req, res) => {
+  const { orderId, razorpay_order_id: gatewayOrderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
+  const order = await Order.findById(orderId);
+  if (!order || !order.razorpayOrderId || order.razorpayOrderId !== gatewayOrderId) return fail(res, 'Payment does not match an order.', 400);
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  const expected = crypto.createHmac('sha256', keySecret || '').update(`${order.razorpayOrderId}|${paymentId}`).digest('hex');
+  if (!keySecret || !safeHexEqual(expected, signature)) return fail(res, 'Razorpay payment signature is invalid.', 400);
+  const payment = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
+  if (payment.order_id !== order.razorpayOrderId || Number(payment.amount) !== toMinorUnits(order.total, order.currency) || String(payment.currency).toUpperCase() !== order.currency) {
+    return fail(res, 'Payment amount, currency or order does not match.', 400);
+  }
+  if (payment.status === 'captured') {
+    order.paymentStatus = 'paid';
+    order.razorpayPaymentStatus = payment.status;
+    order.razorpayPaymentId = payment.id;
+    order.razorpayPaymentMethod = payment.method || '';
+    order.paidAt = order.paidAt || new Date();
+    order.status = order.status === 'pending' ? 'confirmed' : order.status;
+    await order.save();
+    return res.json({ order, paymentConfirmed: true });
+  }
+  if (payment.status === 'authorized') {
+    order.paymentStatus = 'authorized';
+    order.razorpayPaymentStatus = payment.status;
+    order.razorpayPaymentId = payment.id;
+    order.razorpayPaymentMethod = payment.method || '';
+    await order.save();
+    return res.json({ order, paymentConfirmed: false });
+  }
+  if (payment.status === 'failed') {
+    order.paymentStatus = 'failed';
+    order.razorpayPaymentStatus = payment.status;
+    order.razorpayPaymentId = payment.id;
+    order.razorpayPaymentMethod = payment.method || '';
+    await order.save();
+    return fail(res, 'Razorpay reports that this payment failed. You may try again.', 402);
+  }
+  return fail(res, `Payment is ${payment.status || 'pending'} and is not captured yet. Please wait for confirmation.`, 409);
+}));
 app.get('/api/customer/favorites', customerAuth, asyncRoute(async (req, res) => {
   const customer = await Customer.findById(req.customer.customerId).populate({ path: 'favorites', match: { active: true } }).lean();
   return customer ? res.json({ products: customer.favorites || [] }) : fail(res, 'Customer account not found.', 401);

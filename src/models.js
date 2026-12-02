@@ -83,7 +83,13 @@ const orderSchema = new Schema({
   shippingCharge: { type: Number, default: 0, min: 0 },
   total: { type: Number, required: true, min: 0 },
   status: { type: String, enum: ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'], default: 'pending', index: true },
-  paymentStatus: { type: String, enum: ['unpaid', 'paid', 'refunded'], default: 'unpaid' }
+  paymentStatus: { type: String, enum: ['unpaid', 'created', 'authorized', 'paid', 'failed', 'refunded'], default: 'unpaid', index: true },
+  paymentProvider: { type: String, enum: ['none', 'razorpay'], default: 'none' },
+  razorpayOrderId: { type: String, default: '', index: true },
+  razorpayPaymentId: { type: String, default: '' },
+  razorpayPaymentMethod: { type: String, default: '' },
+  razorpayPaymentStatus: { type: String, default: '' },
+  paidAt: { type: Date, default: null }
 }, { timestamps: true });
 const pageSchema = new Schema({
   key: { type: String, unique: true, required: true, lowercase: true, trim: true },
