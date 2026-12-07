@@ -66,7 +66,8 @@ const defaultOrigins = [
   'https://tanurugs.com',
   'https://www.tanurugs.com',
   'https://admin.tanurugs.com',
-  'https://moral-indigo-pelican-33.hostingersite.com'
+  'https://moral-indigo-pelican-33.hostingersite.com',
+  'http://localhost:3000'
 ];
 
 const configuredOrigins = (
@@ -336,12 +337,14 @@ const createOrder = async (req, res, customer = null, verifiedProducts = null, v
   await customerUpdate;
   let gatewayOrder;
   try {
-    gatewayOrder = await razorpayRequest('/orders', { method: 'POST', body: {
-      amount: toMinorUnits(order.total, order.currency),
-      currency: order.currency,
-      receipt: order.orderNumber,
-      notes: { storeOrderId: String(order._id), orderNumber: order.orderNumber }
-    } });
+    gatewayOrder = await razorpayRequest('/orders', {
+      method: 'POST', body: {
+        amount: toMinorUnits(order.total, order.currency),
+        currency: order.currency,
+        receipt: order.orderNumber,
+        notes: { storeOrderId: String(order._id), orderNumber: order.orderNumber }
+      }
+    });
   } catch (error) {
     console.error('Razorpay order creation failed:', error.message);
     return fail(res, error.message || 'Could not start Razorpay checkout.', 502);
