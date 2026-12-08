@@ -64,6 +64,8 @@ const productSchema = new Schema({
   stock: { type: Number, default: 0, min: 0 },
   sortOrder: { type: Number, default: 0 }
 }, { timestamps: true });
+productSchema.index({ sortOrder: 1, createdAt: -1 });
+productSchema.index({ category: 1, sortOrder: 1, createdAt: -1 });
 productSchema.index({ active: 1, sortOrder: 1, createdAt: -1 });
 productSchema.index({ active: 1, category: 1, sortOrder: 1, createdAt: -1 });
 productSchema.index({ active: 1, tag: 1, sortOrder: 1, createdAt: -1 });

@@ -209,7 +209,7 @@ app.get('/api/product-videos/:id', asyncRoute(async (req, res) => {
   bucket.openDownloadStream(file._id).on('error', error => { if (!res.headersSent) res.status(404).end(); else res.destroy(error); }).pipe(res);
 }));
 const categoryInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), description: z.string().optional(), image: z.string().optional(), note: z.string().optional(), parentCategory: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), active: z.boolean().optional(), sortOrder: z.number().optional() }).strict();
-const productInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase()).optional().default('USD'), type: z.string().optional(), description: z.string().optional(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).optional(), compareAtPrice: z.number().nonnegative().nullable().optional(), image: z.string().optional(), images: z.array(z.string()).optional(), sizes: z.array(z.object({ label: z.string().trim().min(1), width: z.number().nonnegative(), height: z.number().nonnegative(), squareFeet: z.number().nonnegative(), pricePerSqFt: z.number().nonnegative(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).default(0), images: z.array(z.string()).min(1).max(4) }).strict()).optional(), details: z.object({ videos: z.array(z.object({ id: z.string().regex(/^[a-f\d]{24}$/i), name: z.string().max(255), type: z.enum(['video/mp4', 'video/webm']), size: z.number().int().nonnegative() }).strict()).max(5).optional(), sku: z.string().optional(), material: z.string().optional(), texture: z.string().optional(), pileThickness: z.string().optional(), origin: z.string().optional(), highlights: z.string().optional(), care: z.string().optional(), delivery: z.string().optional(), returns: z.string().optional(), freeDelivery: z.boolean().optional(), deliveryCharge: z.number().nonnegative().optional(), craftImage: z.string().optional(), craftEyebrow: z.string().optional(), craftTitle: z.string().optional(), craftDescription: z.string().optional(), craftSecondParagraph: z.string().optional(), craftPoint1Title: z.string().optional(), craftPoint1Caption: z.string().optional(), craftPoint2Title: z.string().optional(), craftPoint2Caption: z.string().optional(), craftPoint3Title: z.string().optional(), craftPoint3Caption: z.string().optional(), craftStep1Title: z.string().optional(), craftStep1Body: z.string().optional(), craftStep2Title: z.string().optional(), craftStep2Body: z.string().optional(), craftStep3Title: z.string().optional(), craftStep3Body: z.string().optional(), craftExpectTitle: z.string().optional(), craftExpect1: z.string().optional(), craftExpect2: z.string().optional(), craftExpect3: z.string().optional() }).strict().optional(), palette: z.array(z.string()).optional(), design: z.string().optional(), category: z.string().min(1), tag: z.string().optional(), featured: z.boolean().optional(), youMayAlsoLike: z.boolean().optional(), active: z.boolean().optional(), stock: z.number().int().nonnegative().optional(), sortOrder: z.number().optional() }).strict();
+const productInput = z.object({ name: z.string().trim().min(1), slug: z.string().trim().min(1), currency: z.string().trim().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase()).optional().default('USD'), type: z.string().optional(), description: z.string().optional(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).optional(), compareAtPrice: z.number().nonnegative().nullable().optional(), image: z.string().optional(), images: z.array(z.string()).optional(), sizes: z.array(z.object({ label: z.string().trim().min(1), width: z.number().nonnegative(), height: z.number().nonnegative(), squareFeet: z.number().nonnegative(), pricePerSqFt: z.number().nonnegative(), price: z.number().nonnegative(), discountPercentage: z.number().int().min(0).max(100).default(0), images: z.array(z.string()).max(4).optional() }).strict()).optional(), details: z.object({ videos: z.array(z.object({ id: z.string().regex(/^[a-f\d]{24}$/i), name: z.string().max(255), type: z.enum(['video/mp4', 'video/webm']), size: z.number().int().nonnegative() }).strict()).max(5).optional(), sku: z.string().optional(), material: z.string().optional(), texture: z.string().optional(), pileThickness: z.string().optional(), origin: z.string().optional(), highlights: z.string().optional(), care: z.string().optional(), delivery: z.string().optional(), returns: z.string().optional(), freeDelivery: z.boolean().optional(), deliveryCharge: z.number().nonnegative().optional(), craftImage: z.string().optional(), craftEyebrow: z.string().optional(), craftTitle: z.string().optional(), craftDescription: z.string().optional(), craftSecondParagraph: z.string().optional(), craftPoint1Title: z.string().optional(), craftPoint1Caption: z.string().optional(), craftPoint2Title: z.string().optional(), craftPoint2Caption: z.string().optional(), craftPoint3Title: z.string().optional(), craftPoint3Caption: z.string().optional(), craftStep1Title: z.string().optional(), craftStep1Body: z.string().optional(), craftStep2Title: z.string().optional(), craftStep2Body: z.string().optional(), craftStep3Title: z.string().optional(), craftStep3Body: z.string().optional(), craftExpectTitle: z.string().optional(), craftExpect1: z.string().optional(), craftExpect2: z.string().optional(), craftExpect3: z.string().optional() }).strict().optional(), palette: z.array(z.string()).optional(), design: z.string().optional(), category: z.string().min(1), tag: z.string().optional(), featured: z.boolean().optional(), youMayAlsoLike: z.boolean().optional(), active: z.boolean().optional(), stock: z.number().int().nonnegative().optional(), sortOrder: z.number().optional() }).strict();
 const pageInput = z.object({ key: z.string().trim().min(1), title: z.string().optional(), subtitle: z.string().optional(), body: z.string().optional(), image: z.string().optional(), active: z.boolean().optional() }).strict();
 const offerInput = z.object({ message: z.string().trim().min(1).max(160), active: z.boolean().default(true), sortOrder: z.number().int().min(0).default(0) }).strict();
 
@@ -589,9 +589,49 @@ app.put('/api/admin/settings', asyncRoute(async (req, res) => {
   const saved = await Settings.findOneAndUpdate({ key: 'storefront' }, { $set: updates, $setOnInsert: { key: 'storefront' } }, { upsert: true, new: true, runValidators: true });
   res.json(saved);
 }));
-app.get('/api/admin/products', asyncRoute(async (_req, res) => res.json(await Product.find().sort({ sortOrder: 1, createdAt: -1 }).lean())));
-app.post('/api/admin/products', objectBody(productInput), asyncRoute(async (req, res) => res.status(201).json(await Product.create(req.body))));
-app.put('/api/admin/products/:id', objectBody(productInput), asyncRoute(async (req, res) => { const item = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true }); return item ? res.json(item) : fail(res, 'Product not found.', 404); }));
+app.get('/api/admin/products', asyncRoute(async (req, res) => {
+  const hasPaging = ['page', 'limit', 'category'].some(key => req.query[key] !== undefined);
+  if (!hasPaging) return res.json(await Product.find().sort({ sortOrder: 1, createdAt: -1 }).lean());
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+  const filter = req.query.category ? { category: String(req.query.category) } : {};
+  const sort = req.query.latest === '1' ? { createdAt: -1, _id: -1 } : { sortOrder: 1, createdAt: -1 };
+  const [items, total] = await Promise.all([
+    Product.find(filter).select('name slug category price active createdAt sortOrder').sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+    req.query.category ? Product.countDocuments(filter) : Product.estimatedDocumentCount()
+  ]);
+  return res.json({ items, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) });
+}));
+app.get('/api/admin/products/:id', asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 'Invalid product id.', 400);
+  const product = await Product.findById(req.params.id).lean();
+  if (!product) return fail(res, 'Product not found.', 404);
+  res.set('Cache-Control', 'private, max-age=60');
+  if (req.query.view !== 'edit') return res.json(product);
+  const gallery = [...new Set([product.image, ...(product.images || []), ...(product.sizes || []).flatMap(size => size.images || [])].filter(Boolean))];
+  return res.json({
+    ...product,
+    image: gallery[0] || '',
+    images: gallery.slice(1),
+    sizes: (product.sizes || []).map(({ images, ...size }) => ({ ...size, images: [] }))
+  });
+}));
+app.post('/api/admin/products', objectBody(productInput), asyncRoute(async (req, res) => {
+  if (req.body.sizes?.some(size => !size.images?.length)) return fail(res, 'Upload at least one photo for every product size.');
+  return res.status(201).json(await Product.create(req.body));
+}));
+app.put('/api/admin/products/:id', objectBody(productInput), asyncRoute(async (req, res) => {
+  const existing = await Product.findById(req.params.id).lean();
+  if (!existing) return fail(res, 'Product not found.', 404);
+  const updates = { ...req.body };
+  if (Array.isArray(updates.sizes)) updates.sizes = updates.sizes.map((size, index) => {
+    const previous = existing.sizes?.find(item => item.label === size.label) || existing.sizes?.[index];
+    const images = Object.prototype.hasOwnProperty.call(size, 'images') ? size.images : previous?.images || (existing.image ? [existing.image] : []);
+    return { ...size, images };
+  });
+  const item = await Product.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
+  return item ? res.json(item) : fail(res, 'Product not found.', 404);
+}));
 app.delete('/api/admin/products/:id', asyncRoute(async (req, res) => { const item = await Product.findByIdAndDelete(req.params.id); return item ? res.json({ deleted: true }) : fail(res, 'Product not found.', 404); }));
 app.get('/api/admin/categories', asyncRoute(async (_req, res) => res.json(await Category.find().sort({ sortOrder: 1, name: 1 }).lean())));
 const categoryParentError = async (parentId, selfId) => {
