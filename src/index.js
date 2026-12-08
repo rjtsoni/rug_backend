@@ -68,7 +68,7 @@ const defaultOrigins = [
   'https://admin.tanurugs.com',
   'https://moral-indigo-pelican-33.hostingersite.com',
   'http://localhost:3000',
-  'http://api.tanurugs.com'
+  'https://api.tanurugs.com'
 ];
 
 const configuredOrigins = (
