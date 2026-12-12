@@ -108,6 +108,10 @@ const corsOptions = {
   optionsSuccessStatus: 204
 };
 app.use(cors(corsOptions));
+app.use('/api', (_req, res, next) => {
+  res.vary('Origin');
+  next();
+});
 const currencyMinorUnits = currency => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
 const toMinorUnits = (amount, currency) => {
   const factor = 10 ** currencyMinorUnits(currency);
@@ -516,7 +520,7 @@ app.get('/api/storefront/product/:productIdOrSlug', asyncRoute(async (req, res) 
     : { slug: value };
   const product = await Product.findOne({ ...identifierFilter, active: true }).lean();
   if (!product) return fail(res, 'Product not found.', 404);
-  return res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60').json({ product: { ...product, currency: product.currency || 'USD' } });
+  return res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60').json({ product: { ...product, currency: product.currency || 'USD' } });
 }));
 app.get('/api/storefront/products', asyncRoute(async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -544,7 +548,7 @@ app.get('/api/storefront/products', asyncRoute(async (req, res) => {
     Product.countDocuments(filter),
     Product.find(filter).select('name slug type currency price discountPercentage compareAtPrice image category tag featured youMayAlsoLike rating reviewCount palette design active stock sortOrder createdAt sizes.label sizes.price sizes.discountPercentage').sort({ sortOrder: 1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean()
   ]);
-  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
   return res.json({ products: productRows.map(product => ({ ...product, currency: product.currency || 'USD' })), page, limit, total, pages: Math.max(1, Math.ceil(total / limit)), keyword, category: categoryName || 'All rugs' });
 })); const newsletterInput = z.object({ email: z.string().trim().email().max(254) }).strict();
 const contactMessageInput = z.object({ name: z.string().trim().min(2).max(100), email: z.string().trim().email().max(254), phone: z.string().trim().max(30).optional().default(''), subject: z.string().trim().max(160).optional().default('Contact enquiry'), message: z.string().trim().min(5).max(5000) }).strict();
@@ -663,7 +667,7 @@ app.get('/api/storefront', asyncRoute(async (_req, res) => {
   ]);
   const settings = settingsRows[0] || {};
   const productsWithCurrency = products.map(product => ({ ...product, currency: product.currency || 'USD' }));
-  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
   return res.json({ settings, categories, products: productsWithCurrency, pages, offers });
 }));
 app.use('/api/admin', auth);
