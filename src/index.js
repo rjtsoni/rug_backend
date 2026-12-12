@@ -536,14 +536,115 @@ app.post('/api/storefront/newsletter', objectBody(newsletterInput), asyncRoute(a
   const email = req.body.email.toLowerCase();
   const subscriber = await NewsletterSubscriber.findOneAndUpdate({ email }, { $setOnInsert: { email } }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
   return res.status(200).json({ subscribed: true, alreadySubscribed: subscriber.createdAt?.getTime() !== subscriber.updatedAt?.getTime() });
-})); app.get('/api/storefront', asyncRoute(async (_req, res) => {
-  const [settings, categories, products, pages, offers] = await Promise.all([
-    Settings.findOne({ key: 'storefront' }).lean(), Category.find({ active: true }).sort({ sortOrder: 1, name: 1 }).lean(),
-    Product.find({ active: true }).select('name slug type currency price discountPercentage compareAtPrice image category tag featured youMayAlsoLike rating reviewCount palette design active stock sortOrder createdAt sizes.label sizes.price sizes.discountPercentage').sort({ sortOrder: 1, createdAt: -1 }).lean(),
-    Page.find({ active: true }).lean(), Offer.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).select('message sortOrder').lean()
+}));
+const dataImagePattern = '^data:image/(png|jpeg|webp);base64,';
+const isDataImageExpression = value => ({ $regexMatch: { input: { $ifNull: [value, ''] }, regex: dataImagePattern } });
+const mediaAssetUrl = (path, version = { $ifNull: [{ $toLong: '$updatedAt' }, 0] }) => ({
+  $concat: ['/api/storefront/media/', path, '?v=', { $toString: version }]
+});
+const settingsAssetUrl = path => ({
+  $concat: ['/api/storefront/media/settings?path=', path, '&v=', { $toString: { $ifNull: [{ $toLong: '$updatedAt' }, 0] } }]
+});
+const replaceSettingsImage = path => {
+  const value = `$${path}`;
+  return { $cond: [isDataImageExpression(value), settingsAssetUrl(path), value] };
+};
+function mapSettingsImageArray(path, kind) {
+  const entries = { $ifNull: [`$${path}`, []] };
+  return {
+    $map: {
+      input: { $range: [0, { $size: entries }] },
+      as: 'imageIndex',
+      in: {
+        $let: {
+          vars: { entry: { $arrayElemAt: [`$${path}`, '$$imageIndex'] } },
+          in: kind === 'legacy'
+            ? {
+                $cond: [
+                  { $eq: [{ $type: '$$entry' }, 'string'] },
+                  { $cond: [isDataImageExpression('$$entry'), settingsAssetUrl({ $concat: [path, '.', { $toString: '$$imageIndex' }] }), '$$entry'] },
+                  { $mergeObjects: ['$$entry', { image: { $cond: [isDataImageExpression('$$entry.image'), settingsAssetUrl({ $concat: [path, '.', { $toString: '$$imageIndex' }, '.image'] }), '$$entry.image'] } }] }
+                ]
+              }
+            : { $mergeObjects: ['$$entry', { image: { $cond: [isDataImageExpression('$$entry.image'), settingsAssetUrl({ $concat: [path, '.', { $toString: '$$imageIndex' }, '.image'] }), '$$entry.image'] } }] }
+        }
+      }
+    }
+  };
+}
+function sendStorefrontImage(value, res) {
+  const match = typeof value === 'string' && value.match(/^data:(image\/(?:png|jpeg|webp));base64,([a-z\d+/=]+)$/i);
+  if (!match) return fail(res, 'Image not found.', 404);
+  return res.type(match[1]).set('Cache-Control', 'public, max-age=31536000, immutable').send(Buffer.from(match[2], 'base64'));
+}
+app.get('/api/storefront/media/settings', asyncRoute(async (req, res) => {
+  const path = String(req.query.path || '');
+  const staticPaths = new Set(['brand.logoImage', 'homepage.heroImage', 'homepage.bedroomImage', 'homepage.diningImage', 'homepage.livingImage', 'pages.storyImage']);
+  const arrayPath = path.match(/^homepage\.(heroSlides|heroImages|materials)\.(\d+)(\.image)?$/);
+  if (!staticPaths.has(path) && !arrayPath) return fail(res, 'Image not found.', 404);
+  let value;
+  if (staticPaths.has(path)) {
+    const settings = await Settings.findOne({ key: 'storefront' }).select(path).lean();
+    value = path.split('.').reduce((current, key) => current?.[key], settings);
+  } else {
+    const field = `homepage.${arrayPath[1]}${arrayPath[3] ? '.image' : ''}`;
+    const [settings] = await Settings.collection.aggregate([
+      { $match: { key: 'storefront' } },
+      { $project: { _id: 0, image: { $arrayElemAt: [`$${field}`, Number(arrayPath[2])] } } }
+    ]).toArray();
+    value = settings?.image;
+    if (!arrayPath[3] && value && typeof value === 'object') value = value.image;
+  }
+  return sendStorefrontImage(value, res);
+}));
+app.get('/api/storefront/media/categories/:id', asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 'Image not found.', 404);
+  const category = await Category.findById(req.params.id).select('image').lean();
+  return sendStorefrontImage(category?.image, res);
+}));
+app.get('/api/storefront/media/products/:id', asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 'Image not found.', 404);
+  const product = await Product.findById(req.params.id).select('image').lean();
+  return sendStorefrontImage(product?.image, res);
+}));
+app.get('/api/storefront', asyncRoute(async (_req, res) => {
+  const settingsPipeline = [
+    { $match: { key: 'storefront' } },
+    { $set: {
+      'brand.logoImage': replaceSettingsImage('brand.logoImage'),
+      'homepage.heroImage': replaceSettingsImage('homepage.heroImage'),
+      'homepage.bedroomImage': replaceSettingsImage('homepage.bedroomImage'),
+      'homepage.diningImage': replaceSettingsImage('homepage.diningImage'),
+      'homepage.livingImage': replaceSettingsImage('homepage.livingImage'),
+      'homepage.heroSlides': mapSettingsImageArray('homepage.heroSlides', 'objects'),
+      'homepage.heroImages': mapSettingsImageArray('homepage.heroImages', 'legacy'),
+      'homepage.materials': mapSettingsImageArray('homepage.materials', 'objects'),
+      'pages.storyImage': replaceSettingsImage('pages.storyImage')
+    } }
+  ];
+  const productFields = ['name', 'slug', 'type', 'currency', 'price', 'discountPercentage', 'compareAtPrice', 'category', 'tag', 'featured', 'youMayAlsoLike', 'rating', 'reviewCount', 'palette', 'design', 'active', 'stock', 'sortOrder', 'createdAt'];
+  const productProjection = Object.fromEntries([...productFields, '_id'].map(field => [field, 1]));
+  productProjection.sizes = { $map: { input: { $ifNull: ['$sizes', []] }, as: 'size', in: { label: '$$size.label', price: '$$size.price', discountPercentage: '$$size.discountPercentage' } } };
+  const [settingsRows, categories, products, pages, offers] = await Promise.all([
+    Settings.collection.aggregate(settingsPipeline).toArray(),
+    Category.aggregate([
+      { $match: { active: true } },
+      { $set: { image: { $cond: [isDataImageExpression('$image'), mediaAssetUrl({ $concat: ['categories/', { $toString: '$_id' }] }), '$image'] } } },
+      { $sort: { sortOrder: 1, name: 1 } }
+    ]),
+    Product.aggregate([
+      { $match: { active: true } },
+      { $set: { image: { $cond: [isDataImageExpression('$image'), mediaAssetUrl({ $concat: ['products/', { $toString: '$_id' }] }), '$image'] } } },
+      { $project: { ...productProjection, image: 1 } },
+      { $sort: { sortOrder: 1, createdAt: -1 } }
+    ]),
+    Page.find({ active: true }).select('-image').lean(),
+    Offer.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).select('message sortOrder').lean()
   ]);
+  const settings = settingsRows[0] || {};
+  const productsWithCurrency = products.map(product => ({ ...product, currency: product.currency || 'USD' }));
   res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
-  res.json({ settings: settings || {}, categories, products: products.map(product => ({ ...product, currency: product.currency || 'USD' })), pages, offers });
+  return res.json({ settings, categories, products: productsWithCurrency, pages, offers });
 }));
 app.use('/api/admin', auth);
 app.post('/api/admin/product-videos', express.raw({ type: 'application/octet-stream', limit: '30mb' }), asyncRoute(async (req, res) => {
@@ -573,7 +674,15 @@ app.put('/api/admin/orders/:id/status', objectBody(orderStatusInput), asyncRoute
   const order = await Order.findByIdAndUpdate(req.params.id, { $set: { status: req.body.status } }, { new: true, runValidators: true }).lean();
   return order ? res.json({ order }) : fail(res, 'Order not found.', 404);
 }));
-app.get('/api/admin/summary', asyncRoute(async (_req, res) => res.json({ products: await Product.countDocuments(), activeProducts: await Product.countDocuments({ active: true }), categories: await Category.countDocuments(), pages: await Page.countDocuments() })));
+app.get('/api/admin/summary', asyncRoute(async (_req, res) => {
+  const [products, activeProducts, categories, pages] = await Promise.all([
+    Product.countDocuments(),
+    Product.countDocuments({ active: true }),
+    Category.countDocuments(),
+    Page.countDocuments()
+  ]);
+  res.json({ products, activeProducts, categories, pages });
+}));
 app.get('/api/admin/settings', asyncRoute(async (_req, res) => res.json(await Settings.findOne({ key: 'storefront' }).lean() || {})));
 app.put('/api/admin/settings', asyncRoute(async (req, res) => {
   const allowed = ['brand', 'homepage', 'pages', 'contact', 'navigation', 'footer'];
@@ -591,6 +700,13 @@ app.put('/api/admin/settings', asyncRoute(async (req, res) => {
   res.json(saved);
 }));
 app.get('/api/admin/products', asyncRoute(async (req, res) => {
+  if (req.query.summary === '1') {
+    const products = await Product.find()
+      .select('name slug category price currency active image type featured youMayAlsoLike tag sortOrder')
+      .sort({ sortOrder: 1, createdAt: -1 })
+      .lean();
+    return res.json(products);
+  }
   const hasPaging = ['page', 'limit', 'category'].some(key => req.query[key] !== undefined);
   if (!hasPaging) return res.json(await Product.find().sort({ sortOrder: 1, createdAt: -1 }).lean());
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -634,7 +750,20 @@ app.put('/api/admin/products/:id', objectBody(productInput), asyncRoute(async (r
   return item ? res.json(item) : fail(res, 'Product not found.', 404);
 }));
 app.delete('/api/admin/products/:id', asyncRoute(async (req, res) => { const item = await Product.findByIdAndDelete(req.params.id); return item ? res.json({ deleted: true }) : fail(res, 'Product not found.', 404); }));
-app.get('/api/admin/categories', asyncRoute(async (_req, res) => res.json(await Category.find().sort({ sortOrder: 1, name: 1 }).lean())));
+app.get('/api/admin/categories', asyncRoute(async (_req, res) => {
+  const categories = await Category.find()
+    .select('-image')
+    .sort({ sortOrder: 1, name: 1 })
+    .lean();
+  return res.json(categories);
+}));
+app.get('/api/admin/categories/:id', asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 'Invalid category id.', 400);
+  const category = await Category.findById(req.params.id).lean();
+  if (!category) return fail(res, 'Category not found.', 404);
+  res.set('Cache-Control', 'private, max-age=60');
+  return res.json(category);
+}));
 const categoryParentError = async (parentId, selfId) => {
   if (!parentId) return '';
   if (!mongoose.isValidObjectId(parentId) || String(parentId) === String(selfId || '')) return 'Choose a valid parent category.';
