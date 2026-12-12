@@ -61,37 +61,53 @@ function scheduleDailySitemapRefresh() {
 const defaultOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
+  'http://localhost:3000',
   'https://tanuexport.netlify.app',
   'https://tanurugsadmin.netlify.app',
   'https://tanurugs.com',
   'https://www.tanurugs.com',
   'https://admin.tanurugs.com',
   'https://moral-indigo-pelican-33.hostingersite.com',
-  'http://localhost:3000',
-  'https://api.tanurugs.com',
-  'https://tanurugs.com',
+  'https://api.tanurugs.com'
 ];
 
+const normalizeOrigin = value => {
+  try { return new URL(String(value).trim()).origin; }
+  catch { return ''; }
+};
 const configuredOrigins = (
   process.env.FRONTEND_ORIGINS ||
   process.env.FRONTEND_ORIGIN ||
   ''
 )
   .split(',')
-  .map(origin => origin.trim().replace(/\/$/, ''))
+  .map(normalizeOrigin)
   .filter(Boolean);
 
 const origins = new Set([
   ...defaultOrigins,
   ...configuredOrigins
-]);
+].map(normalizeOrigin).filter(Boolean));
 
 app.use(helmet());
 app.use('/api/storefront/media', (_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
 });
-app.use(cors({ origin: (origin, done) => !origin || origins.has(origin) ? done(null, true) : done(new Error('Origin not allowed')), credentials: true }));
+const corsOptions = {
+  origin: (origin, done) => {
+    if (!origin) return done(null, false);
+    const normalizedOrigin = normalizeOrigin(origin);
+    if (!origins.has(normalizedOrigin)) {
+      console.warn(`Blocked CORS origin: ${origin}`);
+      return done(null, false);
+    }
+    return done(null, origin);
+  },
+  credentials: true,
+  optionsSuccessStatus: 204
+};
+app.use(cors(corsOptions));
 const currencyMinorUnits = currency => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
 const toMinorUnits = (amount, currency) => {
   const factor = 10 ** currencyMinorUnits(currency);
