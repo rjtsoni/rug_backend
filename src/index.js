@@ -87,6 +87,10 @@ const origins = new Set([
 ]);
 
 app.use(helmet());
+app.use('/api/storefront/media', (_req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+});
 app.use(cors({ origin: (origin, done) => !origin || origins.has(origin) ? done(null, true) : done(new Error('Origin not allowed')), credentials: true }));
 const currencyMinorUnits = currency => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
 const toMinorUnits = (amount, currency) => {
